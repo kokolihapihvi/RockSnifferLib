@@ -241,6 +241,12 @@ namespace RockSnifferLib.RSHelpers
 
                             arrangementDetails.tuning = new ArrangementTuning(arrangement.Tuning, (int)arrangement.CentOffset, (int)arrangement.CapoFret);
                             arrangementDetails.tuning.IsBass = (arrangementDetails.type == "Bass");
+                            if (arrangementSng.ExtendedRange is { } native)
+                            {
+                                if (native.IsBass != arrangementDetails.tuning.IsBass)
+                                    throw new InvalidDataException("RSXR instrument does not match the arrangement.");
+                                arrangementDetails.tuning.SetExtendedRangePitches(arrangementSng.Metadata.Tuning);
+                            }
 
 
                             //file hash
