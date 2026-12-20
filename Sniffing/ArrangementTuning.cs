@@ -1,4 +1,5 @@
-﻿using Rocksmith2014PsarcLib.Psarc.Models.Json;
+﻿using Newtonsoft.Json;
+using Rocksmith2014PsarcLib.Psarc.Models.Json;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -157,21 +158,79 @@ namespace RockSnifferLib.Sniffing
             return sb.ToString();
         }
 
+        // Positional MIDI pitches, thickest string first. Persist them with the cached arrangement.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int[]? OpenStringPitches { get; set; }
+
+        internal void SetExtendedRangePitches(short[] offsets)
+        {
+            int[] standardPitches = (IsBass, offsets.Length) switch
+            {
+                (false, 7) => [35, 40, 45, 50, 55, 59, 64],
+                (false, 8) => [30, 35, 40, 45, 50, 55, 59, 64],
+                (true, 5) => [23, 28, 33, 38, 43],
+                (true, 6) => [23, 28, 33, 38, 43, 48],
+                _ => []
+            };
+            if (standardPitches.Length == 0) return;
+
+            OpenStringPitches = standardPitches.Select((pitch, index) => pitch + offsets[index]).ToArray();
+        }
+
+        private static readonly string[] SharpNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+        private static readonly string[] FlatNames = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+
+        // Expected letter distance for each interval in semitones. Either spelling of a tritone is valid.
+        private static readonly int[] IntervalLetterSteps = [0, 1, 1, 2, 2, 3, -1, 4, 5, 5, 6, 6];
+
+        private static (int intervalMismatches, int signatureSize) SpellingCost(
+            int[] pitchClasses, string[] names, string accidentalOrder)
+        {
+            int intervalMismatches = 0;
+            int signatureSize = 0;
+            for (int i = 0; i < pitchClasses.Length; i++)
+            {
+                int pitch = pitchClasses[i];
+                string name = names[pitch];
+                if (name.Length > 1)
+                    signatureSize = Math.Max(signatureSize, accidentalOrder.IndexOf(name[0]) + 1);
+
+                if (i == 0) continue;
+                int previous = pitchClasses[i - 1];
+                int semitones = (pitch - previous + 12) % 12;
+                int letterSteps = (name[0] - names[previous][0] + 7) % 7;
+                if (IntervalLetterSteps[semitones] >= 0 && letterSteps != IntervalLetterSteps[semitones])
+                    intervalMismatches++;
+            }
+            return (intervalMismatches, signatureSize);
+        }
+
+        private static string FormatExtendedTuning(int[] pitches)
+        {
+            var pitchClasses = pitches.Select(pitch => ((pitch % 12) + 12) % 12).ToArray();
+            // Preserve familiar interval names (e.g. F# to B is a fourth). Break ties by
+            // the fewest key-signature accidentals needed, then prefer flats on an exact tie.
+            var sharps = SpellingCost(pitchClasses, SharpNames, "FCGDA");
+            var flats = SpellingCost(pitchClasses, FlatNames, "BEADG");
+            var names = sharps.CompareTo(flats) < 0 ? SharpNames : FlatNames;
+            return string.Join(" ", pitchClasses.Select(pitch => names[pitch]));
+        }
+
         public string TuningName
         {
             get
             {
-                string name = null;
-
-                //Find the tuning name in the dictionary
-                KeyValuePair<string, ArrangementTuning> tuningNamePair = _TuningNames.FirstOrDefault(kvp => kvp.Value.Equals(this));
-                if (!tuningNamePair.Equals(default(KeyValuePair<string, ArrangementTuning>)))
-                    name = tuningNamePair.Key;
-
-                if (name == null)
-                    name = GetRawTuningName();
+                string name;
+                if (OpenStringPitches is { Length: > 0 } pitches)
+                {
+                    name = FormatExtendedTuning(pitches);
+                }
                 else
-                    name = name.Replace("1G-", "").Replace("2G-", "").Replace("3G-", "").Replace("1B-", "").Replace("2B-", "").Replace("3B-", "");
+                {
+                    var tuning = _TuningNames.FirstOrDefault(kvp => kvp.Value.Equals(this));
+                    name = tuning.Key?.Replace("1G-", "").Replace("2G-", "").Replace("3G-", "")
+                        .Replace("1B-", "").Replace("2B-", "").Replace("3B-", "") ?? GetRawTuningName();
+                }
 
                 //Calculate estimated hz offset from cents offset, if nonzero
                 if (CentsOffset != 0)
@@ -242,11 +301,14 @@ namespace RockSnifferLib.Sniffing
         /// Check if two tunings are equal, capo fret and cents offset are ignored
         /// </summary>
         /// <returns></returns>
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
         {
-            if (obj is ArrangementTuning)
+            if (obj is ArrangementTuning t)
             {
-                var t = obj as ArrangementTuning;
+                if (OpenStringPitches != null || t.OpenStringPitches != null)
+                    return OpenStringPitches != null && t.OpenStringPitches != null &&
+                        IsBass == t.IsBass && OpenStringPitches.SequenceEqual(t.OpenStringPitches);
+
                 return t.String0 == String0 &&
                     t.String1 == String1 &&
                     t.String2 == String2 &&
@@ -260,7 +322,12 @@ namespace RockSnifferLib.Sniffing
 
         public override int GetHashCode()
         {
-            return base.GetHashCode();
+            if (OpenStringPitches == null) return base.GetHashCode();
+
+            var hash = new HashCode();
+            hash.Add(IsBass);
+            foreach (int pitch in OpenStringPitches) hash.Add(pitch);
+            return hash.ToHashCode();
         }
     }
 }
