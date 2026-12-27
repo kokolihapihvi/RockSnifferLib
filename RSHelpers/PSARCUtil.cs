@@ -237,15 +237,14 @@ namespace RockSnifferLib.RSHelpers
                                 arrangementDetails.type = "Bass";
                             }
 
-                            arrangementDetails.tuning = new ArrangementTuning(arrangement.Tuning, (int)arrangement.CentOffset, (int)arrangement.CapoFret);
-                            arrangementDetails.tuning.IsBass = (arrangementDetails.type == "Bass");
-                            if (arrangementSng.ExtendedRange.IsPresent)
-                            {
-                                if (arrangementSng.ExtendedRange.IsBass != arrangementDetails.tuning.IsBass)
-                                    throw new InvalidDataException("RSXR instrument does not match the arrangement.");
-                                arrangementDetails.tuning.SetExtendedRangePitches(arrangementSng.Metadata.Tuning);
-                            }
+                            var isBass = arrangementDetails.type == "Bass";
+                            var header = arrangementSng.ExtendedRange;
+                            if (header.IsPresent && header.IsBass != isBass)
+                                throw new InvalidDataException("RSXR instrument does not match the arrangement.");
 
+                            arrangementDetails.tuning = new ArrangementTuning(arrangement.Tuning,
+                                (int)arrangement.CentOffset, (int)arrangement.CapoFret, isBass,
+                                arrangement.ExtendedRange != null || header.IsPresent);
 
                             //file hash
                             details.psarcFileHash = fileHash;
