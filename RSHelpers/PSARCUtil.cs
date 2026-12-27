@@ -104,6 +104,7 @@ namespace RockSnifferLib.RSHelpers
                     var arrangement = v.Attributes;
                     var arrangement_id = arrangement.PersistentID;
                     var arrangement_name = arrangement.ArrangementName;
+                    var arrangementSng = loader.ExtractArrangementSng(arrangement);
 
                     if (arrangement_name.Equals("Vocals"))
                     {
@@ -114,7 +115,6 @@ namespace RockSnifferLib.RSHelpers
 
                         SongDetails details = detailsDict[arrangement.SongKey];
 
-                        var arrangementSng = loader.InflateEntry<SngAsset>(a => a.Path.Equals($"songs/bin/generic/{arrangement.SongXml.Substring(20)}.sng"));
                         var arrangement_vocals = arrangementSng.Vocals;
 
                         //Get a list of all vocals
@@ -137,8 +137,6 @@ namespace RockSnifferLib.RSHelpers
                     }
                     else //Not a vocal arrangement
                     {
-                        var sngPath = $"songs/bin/generic/{arrangement.SongXml.Substring(20)}.sng";
-                        var arrangementSng = loader.InflateEntry<SngAsset>(a => a.Path.Equals(sngPath));
                         ArrangementData arrangementData = new(arrangementSng);
 
                         if (arrangement.Phrases != null)
@@ -241,9 +239,9 @@ namespace RockSnifferLib.RSHelpers
 
                             arrangementDetails.tuning = new ArrangementTuning(arrangement.Tuning, (int)arrangement.CentOffset, (int)arrangement.CapoFret);
                             arrangementDetails.tuning.IsBass = (arrangementDetails.type == "Bass");
-                            if (arrangementSng.ExtendedRange is { } native)
+                            if (arrangementSng.ExtendedRange.IsPresent)
                             {
-                                if (native.IsBass != arrangementDetails.tuning.IsBass)
+                                if (arrangementSng.ExtendedRange.IsBass != arrangementDetails.tuning.IsBass)
                                     throw new InvalidDataException("RSXR instrument does not match the arrangement.");
                                 arrangementDetails.tuning.SetExtendedRangePitches(arrangementSng.Metadata.Tuning);
                             }
