@@ -9,8 +9,15 @@ namespace RockSnifferLib.Sniffing
     [Serializable]
     public class ArrangementTuning
     {
-        private static ArrangementTuning Guitar(params int[] offsets) => new(false, offsets, 0, 0);
-        private static ArrangementTuning Bass(params int[] offsets) => new(true, offsets, 0, 0);
+        private static ArrangementTuning Guitar(params int[] offsets)
+        {
+            return new ArrangementTuning(false, offsets, 0, 0);
+        }
+
+        private static ArrangementTuning Bass(params int[] offsets)
+        {
+            return new ArrangementTuning(true, offsets, 0, 0);
+        }
 
         private static readonly Dictionary<ArrangementTuning, string> TuningNames = new()
         {
@@ -141,21 +148,29 @@ namespace RockSnifferLib.Sniffing
             [Guitar(-4, 0, -2, 0, 1, 0)] = "C6 Modal",
         };
 
-        // Open MIDI pitches, thickest string first. The instrument distinguishes
-        // six-string guitar and six-string bass even when the offsets are identical.
-        private static ReadOnlySpan<int> StandardPitches(bool isBass, int count) => (isBass, count) switch
+        /// <summary>
+        /// Standard tuning in MIDI notes, starting with the lowest string
+        /// </summary>
+        private static ReadOnlySpan<int> StandardPitches(bool isBass, int count)
         {
-            (false, 6) => [40, 45, 50, 55, 59, 64],
-            (false, 7) => [35, 40, 45, 50, 55, 59, 64],
-            (false, 8) => [30, 35, 40, 45, 50, 55, 59, 64],
-            (true, 4) => [28, 33, 38, 43],
-            (true, 5) => [23, 28, 33, 38, 43],
-            (true, 6) => [23, 28, 33, 38, 43, 48],
-            _ => throw new ArgumentOutOfRangeException(nameof(count))
-        };
+            return (isBass, count) switch
+            {
+                (false, 6) => [40, 45, 50, 55, 59, 64],
+                (false, 7) => [35, 40, 45, 50, 55, 59, 64],
+                (false, 8) => [30, 35, 40, 45, 50, 55, 59, 64],
+                (true, 4) => [28, 33, 38, 43],
+                (true, 5) => [23, 28, 33, 38, 43],
+                (true, 6) => [23, 28, 33, 38, 43, 48],
+                _ => throw new ArgumentOutOfRangeException(nameof(count))
+            };
+        }
 
-        private static bool IsExtendedWidth(bool isBass, int count) =>
-            isBass ? count is 5 or 6 : count is 7 or 8;
+        private static bool IsExtendedWidth(bool isBass, int count)
+        {
+            if (isBass) return count == 5 || count == 6;
+
+            return count == 7 || count == 8;
+        }
 
         private readonly int[] offsets;
         public bool IsBass { get; }
@@ -179,7 +194,8 @@ namespace RockSnifferLib.Sniffing
 
         private ArrangementTuning(bool isBass, int[] offsets, int centsOffset, int capoFret)
         {
-            if (offsets.Length != (isBass ? 4 : 6) && !IsExtendedWidth(isBass, offsets.Length))
+            var standardCount = isBass ? 4 : 6;
+            if (offsets.Length != standardCount && !IsExtendedWidth(isBass, offsets.Length))
                 throw new ArgumentException("Unexpected number of string offsets.", nameof(offsets));
 
             IsBass = isBass;
@@ -188,17 +204,44 @@ namespace RockSnifferLib.Sniffing
             CapoFret = capoFret;
         }
 
-        public ArrangementTuning() : this(false, [-999, -999, -999, -999, -999, -999], -999, -999) { }
+        /// <summary>
+        /// Invalid tuning
+        /// </summary>
+        public ArrangementTuning() : this(false, [-999, -999, -999, -999, -999, -999], -999, -999)
+        {
+        }
 
         public ArrangementTuning(int string0, int string1, int string2, int string3, int string4, int string5,
             int centsOffset, int capoFret, bool isBass = false)
-            : this(isBass, isBass ? [string0, string1, string2, string3]
-                : [string0, string1, string2, string3, string4, string5], centsOffset, capoFret) { }
+        {
+            IsBass = isBass;
+            CentsOffset = centsOffset;
+            CapoFret = capoFret;
+
+            if (isBass)
+                offsets = [string0, string1, string2, string3];
+            else
+                offsets = [string0, string1, string2, string3, string4, string5];
+        }
 
         public ArrangementTuning(SongArrangement.ArrangementAttributes.ArrangementTuning tuning,
             int centsOffset, int capoFret, bool isBass = false, bool extendedRange = false)
-            : this(isBass, extendedRange ? tuning.GetOffsets() : tuning.GetOffsets(isBass ? 4 : 6),
-                centsOffset, capoFret) { }
+            : this(isBass, ReadOffsets(tuning, isBass, extendedRange), centsOffset, capoFret)
+        {
+        }
+
+        private static int[] ReadOffsets(SongArrangement.ArrangementAttributes.ArrangementTuning tuning,
+            bool isBass, bool extendedRange)
+        {
+            if (extendedRange) return tuning.Offsets.ToArray();
+
+            // Stock bass tunings can include two unused strings
+            var count = isBass ? 4 : 6;
+            var result = new int[count];
+            Array.Copy(tuning.Offsets, result, Math.Min(tuning.Offsets.Length, count));
+
+            return result;
+        }
 
         [JsonConstructor]
         private ArrangementTuning(int string0, int string1, int string2, int string3, int string4, int string5,
@@ -249,6 +292,9 @@ namespace RockSnifferLib.Sniffing
             return (intervalMismatches, signatureSize);
         }
 
+        /// <summary>
+        /// Note names per string, e.g. "DbADG" for bass or "DbADGBE" for guitar.
+        /// </summary>
         private string GetRawTuningName()
         {
             var standard = StandardPitches(IsBass, offsets.Length);
@@ -287,15 +333,26 @@ namespace RockSnifferLib.Sniffing
             }
         }
 
-        // Capo and pitch adjustments affect the display, not tuning identity.
-        public override bool Equals(object? obj) =>
-            obj is ArrangementTuning other && IsBass == other.IsBass && offsets.SequenceEqual(other.offsets);
+        /// <summary>
+        /// Check if two tunings are equal, capo fret and cents offset are ignored
+        /// </summary>
+        /// <returns></returns>
+        public override bool Equals(object? obj)
+        {
+            if (obj is not ArrangementTuning other) return false;
+
+            return IsBass == other.IsBass && offsets.SequenceEqual(other.offsets);
+        }
 
         public override int GetHashCode()
         {
             var hash = new HashCode();
             hash.Add(IsBass);
-            foreach (var offset in offsets) hash.Add(offset);
+            foreach (var offset in offsets)
+            {
+                hash.Add(offset);
+            }
+
             return hash.ToHashCode();
         }
     }

@@ -244,7 +244,7 @@ namespace RockSnifferLib.RSHelpers
 
                             arrangementDetails.tuning = new ArrangementTuning(arrangement.Tuning,
                                 (int)arrangement.CentOffset, (int)arrangement.CapoFret, isBass,
-                                arrangement.ExtendedRange != null || header.IsPresent);
+                                arrangement.ExtendedRange != null);
 
                             //file hash
                             details.psarcFileHash = fileHash;
