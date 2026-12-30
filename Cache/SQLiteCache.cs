@@ -162,7 +162,8 @@ namespace RockSnifferLib.Cache
                     {
                         using (var ms = new MemoryStream())
                         {
-                            sd.albumArt.Save(ms, ImageFormat.Png);
+                            lock (sd.albumArt)
+                                sd.albumArt.Save(ms, ImageFormat.Png);
 
                             cmd.Parameters["@album_art"].Value = ms.ToArray();
                         }

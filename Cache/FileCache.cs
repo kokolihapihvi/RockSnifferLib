@@ -128,8 +128,9 @@ namespace RockSnifferLib.Cache
                 //Write details object as json
                 File.WriteAllText(cachedfile + ".json", JsonConvert.SerializeObject(details));
 
-                //Write album art as jpeg
-                details.albumArt.Save(cachedfile + ".jpeg", ImageFormat.Jpeg);
+                //Prevent concurrent GDI+ access to shared album art.
+                lock (details.albumArt)
+                    details.albumArt.Save(cachedfile + ".jpeg", ImageFormat.Jpeg);
 
             }
 

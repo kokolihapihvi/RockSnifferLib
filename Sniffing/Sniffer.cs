@@ -246,11 +246,13 @@ namespace RockSnifferLib.Sniffing
                         ResetRunTiming();
                     }
 
-                    var newDetails = _cache.Get(newReadout.songID);
+                    SongDetails newDetails;
+                    lock (_cache)
+                        newDetails = _cache.Get(newReadout.songID);
 
                     if (newDetails != null && newDetails.IsValid())
                     {
-                        currentCDLCDetails = _cache.Get(newReadout.songID);
+                        currentCDLCDetails = newDetails;
                         OnSongChanged?.Invoke(this, new OnSongChangedArgs { songDetails = currentCDLCDetails });
                         currentCDLCDetails.Print();
 
@@ -499,7 +501,10 @@ namespace RockSnifferLib.Sniffing
             }
 
             //Return if file is already cached
-            if (_cache.Contains(psarcFile, hash))
+            bool alreadyCached;
+            lock (_cache)
+                alreadyCached = _cache.Contains(psarcFile, hash);
+            if (alreadyCached)
             {
                 PsarcFileProcessingDone(psarcFile, false);
                 return;
@@ -524,11 +529,12 @@ namespace RockSnifferLib.Sniffing
             {
                 //In case file hash was different
                 //or if this is a newer psarc with the same song ids
-                //Remove all existing entries
-                _cache.Remove(psarcFile, allSongDetails.Keys.ToList());
-
-                //Add this CDLC file to the cache
-                _cache.Add(psarcFile, allSongDetails);
+                //The poller and parallel PSARC workers share this cache across Sniffer instances.
+                lock (_cache)
+                {
+                    _cache.Remove(psarcFile, allSongDetails.Keys.ToList());
+                    _cache.Add(psarcFile, allSongDetails);
+                }
             }
 
             PsarcFileProcessingDone(psarcFile, true);
