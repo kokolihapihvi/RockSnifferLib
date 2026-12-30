@@ -223,8 +223,13 @@ namespace RockSnifferLib.RSHelpers
                                 isAlternateArrangement = (arrangement.ArrangementProperties.Represent == 0)
                             };
 
-                            //Determine path type
-                            if (arrangement.ArrangementProperties.PathLead == 1)
+                            // The RSXR header identifies the instrument. Guitar still needs the lead or rhythm path.
+                            var header = arrangementSng.ExtendedRange;
+                            if (header.IsPresent && header.IsBass)
+                            {
+                                arrangementDetails.type = "Bass";
+                            }
+                            else if (arrangement.ArrangementProperties.PathLead == 1)
                             {
                                 arrangementDetails.type = "Lead";
                             }
@@ -232,19 +237,18 @@ namespace RockSnifferLib.RSHelpers
                             {
                                 arrangementDetails.type = "Rhythm";
                             }
+                            else if (header.IsPresent)
+                            {
+                                arrangementDetails.type = arrangement_name;
+                            }
                             else if (arrangement.ArrangementProperties.PathBass == 1)
                             {
                                 arrangementDetails.type = "Bass";
                             }
 
-                            var isBass = arrangementDetails.type == "Bass";
-                            var header = arrangementSng.ExtendedRange;
-                            if (header.IsPresent && header.IsBass != isBass)
-                                throw new InvalidDataException("RSXR instrument does not match the arrangement.");
-
                             arrangementDetails.tuning = new ArrangementTuning(arrangement.Tuning,
-                                (int)arrangement.CentOffset, (int)arrangement.CapoFret, isBass,
-                                arrangement.ExtendedRange != null);
+                                (int)arrangement.CentOffset, (int)arrangement.CapoFret,
+                                arrangementDetails.type == "Bass", header.IsPresent);
 
                             //file hash
                             details.psarcFileHash = fileHash;

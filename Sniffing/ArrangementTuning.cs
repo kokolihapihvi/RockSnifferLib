@@ -172,60 +172,35 @@ namespace RockSnifferLib.Sniffing
             return count == 7 || count == 8;
         }
 
-        private readonly int[] offsets;
+        public int[] Offsets { get; }
         public bool IsBass { get; }
         public int CentsOffset;
         public int CapoFret;
 
         // Keep the original JSON properties for add-ons, including stock bass padding.
-        public int String0 => offsets[0];
-        public int String1 => offsets[1];
-        public int String2 => offsets[2];
-        public int String3 => offsets[3];
-        public int String4 => offsets.Length > 4 ? offsets[4] : 0;
-        public int String5 => offsets.Length > 5 ? offsets[5] : 0;
+        public int String0 => Offsets[0];
+        public int String1 => Offsets[1];
+        public int String2 => Offsets[2];
+        public int String3 => Offsets[3];
+        public int String4 => Offsets.Length > 4 ? Offsets[4] : 0;
+        public int String5 => Offsets.Length > 5 ? Offsets[5] : 0;
 
-        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
-        public int? ExtendedRangeStringCount => IsExtendedWidth(IsBass, offsets.Length) ? offsets.Length : null;
-
-        // Only extended tunings need extra data in the cache.
-        [JsonProperty("StringOffsets", NullValueHandling = NullValueHandling.Ignore)]
-        private int[]? ExtendedOffsets => ExtendedRangeStringCount.HasValue ? offsets : null;
-
+        [JsonConstructor]
         private ArrangementTuning(bool isBass, int[] offsets, int centsOffset, int capoFret)
         {
+            ArgumentNullException.ThrowIfNull(offsets);
             var standardCount = isBass ? 4 : 6;
             if (offsets.Length != standardCount && !IsExtendedWidth(isBass, offsets.Length))
                 throw new ArgumentException("Unexpected number of string offsets.", nameof(offsets));
 
             IsBass = isBass;
-            this.offsets = offsets;
+            Offsets = offsets;
             CentsOffset = centsOffset;
             CapoFret = capoFret;
-        }
-
-        /// <summary>
-        /// Invalid tuning
-        /// </summary>
-        public ArrangementTuning() : this(false, [-999, -999, -999, -999, -999, -999], -999, -999)
-        {
-        }
-
-        public ArrangementTuning(int string0, int string1, int string2, int string3, int string4, int string5,
-            int centsOffset, int capoFret, bool isBass = false)
-        {
-            IsBass = isBass;
-            CentsOffset = centsOffset;
-            CapoFret = capoFret;
-
-            if (isBass)
-                offsets = [string0, string1, string2, string3];
-            else
-                offsets = [string0, string1, string2, string3, string4, string5];
         }
 
         public ArrangementTuning(SongArrangement.ArrangementAttributes.ArrangementTuning tuning,
-            int centsOffset, int capoFret, bool isBass = false, bool extendedRange = false)
+            int centsOffset, int capoFret, bool isBass, bool extendedRange)
             : this(isBass, ReadOffsets(tuning, isBass, extendedRange), centsOffset, capoFret)
         {
         }
@@ -241,27 +216,6 @@ namespace RockSnifferLib.Sniffing
             Array.Copy(tuning.Offsets, result, Math.Min(tuning.Offsets.Length, count));
 
             return result;
-        }
-
-        [JsonConstructor]
-        private ArrangementTuning(int string0, int string1, int string2, int string3, int string4, int string5,
-            int centsOffset, int capoFret, bool isBass, int[]? stringOffsets, int[]? openStringPitches)
-            : this(string0, string1, string2, string3, string4, string5, centsOffset, capoFret, isBass)
-        {
-            if (stringOffsets != null)
-            {
-                // Ignore malformed cache widths before accessing any indexed properties.
-                if (IsExtendedWidth(isBass, stringOffsets.Length))
-                    offsets = stringOffsets;
-            }
-            else if (openStringPitches != null && IsExtendedWidth(isBass, openStringPitches.Length))
-            {
-                // Earlier RSXR previews cached absolute pitches.
-                var standard = StandardPitches(isBass, openStringPitches.Length);
-                offsets = new int[standard.Length];
-                for (int i = 0; i < offsets.Length; i++)
-                    offsets[i] = openStringPitches[i] - standard[i];
-            }
         }
 
         private static readonly string[] SharpNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -297,17 +251,17 @@ namespace RockSnifferLib.Sniffing
         /// </summary>
         private string GetRawTuningName()
         {
-            var standard = StandardPitches(IsBass, offsets.Length);
-            var pitchClasses = new int[offsets.Length];
-            for (int i = 0; i < offsets.Length; i++)
-                pitchClasses[i] = ((standard[i] + offsets[i]) % 12 + 12) % 12;
+            var standard = StandardPitches(IsBass, Offsets.Length);
+            var pitchClasses = new int[Offsets.Length];
+            for (int i = 0; i < Offsets.Length; i++)
+                pitchClasses[i] = ((standard[i] + Offsets[i]) % 12 + 12) % 12;
 
             // Preserve familiar interval names (e.g. F# to B is a fourth). Break ties by
             // the fewest key-signature accidentals needed, then prefer flats on an exact tie.
             var sharps = SpellingCost(pitchClasses, SharpNames, "FCGDA");
             var flats = SpellingCost(pitchClasses, FlatNames, "BEADG");
             var names = sharps.CompareTo(flats) < 0 ? SharpNames : FlatNames;
-            var separator = ExtendedRangeStringCount.HasValue ? " " : "";
+            var separator = IsExtendedWidth(IsBass, Offsets.Length) ? " " : "";
             return string.Join(separator, pitchClasses.Select(pitch => names[pitch]));
         }
 
@@ -341,14 +295,14 @@ namespace RockSnifferLib.Sniffing
         {
             if (obj is not ArrangementTuning other) return false;
 
-            return IsBass == other.IsBass && offsets.SequenceEqual(other.offsets);
+            return IsBass == other.IsBass && Offsets.SequenceEqual(other.Offsets);
         }
 
         public override int GetHashCode()
         {
             var hash = new HashCode();
             hash.Add(IsBass);
-            foreach (var offset in offsets)
+            foreach (var offset in Offsets)
             {
                 hash.Add(offset);
             }
