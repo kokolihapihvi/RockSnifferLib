@@ -24,7 +24,8 @@ namespace RockSnifferLib.SysHelpers
 
             using (var ms = new MemoryStream())
             {
-                img.Save(ms, ImageFormat.Jpeg);
+                lock (img)
+                    img.Save(ms, ImageFormat.Jpeg);
                 writer.WriteValue(ms.ToArray());
             }
         }
